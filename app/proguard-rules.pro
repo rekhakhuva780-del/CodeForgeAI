@@ -1,0 +1,4 @@
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
+-keep class com.codeforge.ai.data.remote.** { *; }
+-keep class com.codeforge.ai.data.local.** { *; }
