@@ -318,11 +318,107 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveActiveTabNow() {
-        val path = _activeTabPath.value ?: return
+        val path = _activeTabPath.value
+        val project = _activeProject.value
+        if (path == null || project == null) {
+            emitMessage("Save karne ke liye pehle koi file kholen")
+            return
+        }
+        autoSaveJob?.cancel()
+        viewModelScope.launch {
+            try {
+                saveTab(project, path)
+                emitMessage("File save ho gayi: $path")
+            } catch (e: Exception) {
+                emitMessage("Save fail ho gaya: ${e.message}")
+            }
+        }
+    }
+
+    fun saveActiveFileToPhone(uri: Uri) {
+        val path = _activeTabPath.value
+        val tab = _openTabs.value.find { it.relativePath == path }
+        if (tab == null) {
+            emitMessage("Koi file khuli nahi hai")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                projectRepo.saveContentToExternalUri(tab.content, uri)
+                emitMessage("Phone storage me save ho gayi: ${tab.name}")
+            } catch (e: Exception) {
+                emitMessage("Phone me save nahi hui: ${e.message}")
+            }
+        }
+    }
+
+    fun uploadFilesToProject(uris: List<Uri>, targetFolder: String = "") {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val project = _activeProject.value ?: projectRepo.createProject("MyProject", "ANDROID").also {
+                    selectProject(it)
+                }
+                val uploaded = projectRepo.importFilesFromUris(project, uris, targetFolder)
+                refreshProjectFiles(project)
+                uploaded.firstOrNull()?.let { openFileInEditor(it) }
+                emitMessage("${uploaded.size} file(s) upload ho gayi")
+            } catch (e: Exception) {
+                emitMessage("Upload fail: ${e.message}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun createFileInProject(relativePath: String, isDir: Boolean) {
+        val cleanPath = relativePath.trim().trimStart('/', '\\')
+        if (cleanPath.isBlank()) {
+            emitMessage("Sahi file path ya naam dalein")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val project = _activeProject.value ?: projectRepo.createProject("MyProject", "ANDROID").also {
+                    selectProject(it)
+                }
+                projectRepo.createFileOrFolder(project, cleanPath, isDir)
+                refreshProjectFiles(project)
+                if (!isDir) openFileInEditor(cleanPath)
+                emitMessage("Save ho gaya: $cleanPath")
+            } catch (e: Exception) {
+                emitMessage("Create fail: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteFileInProject(path: String) {
         val project = _activeProject.value ?: return
         viewModelScope.launch {
-            saveTab(project, path)
-            emitMessage("Saved $path")
+            try {
+                projectRepo.deleteFile(project, path)
+                closeTab(path)
+                refreshProjectFiles(project)
+                emitMessage("Delete ho gaya: $path")
+            } catch (e: Exception) {
+                emitMessage("Delete fail: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteMultipleFilesInProject(paths: List<String>) {
+        val project = _activeProject.value ?: return
+        if (paths.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val count = projectRepo.deleteMultipleFiles(project, paths)
+                paths.forEach { closeTab(it) }
+                refreshProjectFiles(project)
+                emitMessage("$count file(s) delete ho gayi")
+            } catch (e: Exception) {
+                emitMessage("Delete fail: ${e.message}")
+            }
         }
     }
 
@@ -381,20 +477,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emitMessage("Replaced occurrences of '$findText'")
     }
 
-    fun createFileInProject(relativePath: String, isDir: Boolean) {
-        val project = _activeProject.value ?: return
-        viewModelScope.launch {
-            try {
-                projectRepo.createFileOrFolder(project, relativePath, isDir)
-                refreshProjectFiles(project)
-                if (!isDir) openFileInEditor(relativePath)
-                emitMessage("Created $relativePath")
-            } catch (e: Exception) {
-                emitMessage("Create failed: ${e.message}")
-            }
-        }
-    }
-
     fun renameFileInProject(oldPath: String, newPath: String) {
         val project = _activeProject.value ?: return
         viewModelScope.launch {
@@ -409,15 +491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteFileInProject(path: String) {
-        val project = _activeProject.value ?: return
-        viewModelScope.launch {
-            projectRepo.deleteFile(project, path)
-            closeTab(path)
-            refreshProjectFiles(project)
-            emitMessage("Deleted $path")
-        }
-    }
+    
 
     // --- AI Coding Agent ---
         fun sendAiPrompt(prompt: String) {
