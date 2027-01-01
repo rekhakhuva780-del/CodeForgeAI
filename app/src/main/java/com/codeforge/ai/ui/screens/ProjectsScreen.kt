@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -26,9 +26,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Unarchive
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codeforge.ai.data.local.ProjectEntity
 import com.codeforge.ai.ui.components.ConfirmDestructiveDialog
@@ -127,7 +128,8 @@ fun ProjectsScreen(
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Default.Add, contentDescription = null)
-                    Text(" Create First Project")
+                    Spacer(Modifier.width(6.dp))
+                    Text("Create First Project")
                 }
             }
         } else {
@@ -153,50 +155,86 @@ fun ProjectsScreen(
                             else MaterialTheme.colorScheme.surfaceVariant
                         )
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Project Name & Open Button
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = project.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${project.type} • ${if (project.githubRepo.isNotBlank()) "${project.githubOwner}/${project.githubRepo}" else "Local Only"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    viewModel.selectProject(project)
+                                    onOpenEditor()
+                                }) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "Open Project")
+                                }
+                            }
+
+                            // Row 1: ZIP & Backup
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(onClick = { viewModel.exportProjectZip(project) }) {
-                                    Icon(Icons.Default.Archive, contentDescription = null)
-                                    Text(" ZIP")
+                                OutlinedButton(
+                                    onClick = { viewModel.exportProjectZip(project) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("ZIP")
                                 }
-                                OutlinedButton(onClick = { viewModel.backupProject(project) }) {
-                                    Icon(Icons.Default.Backup, contentDescription = null)
-                                    Text(" Backup")
+                                OutlinedButton(
+                                    onClick = { viewModel.backupProject(project) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Backup")
                                 }
-                                OutlinedButton(onClick = { renameTarget = project }) {
-                                    Icon(Icons.Default.Edit, contentDescription = null)
-                                    Text(" Rename")
+                            }
+
+                            // Row 2: Rename & Delete
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { renameTarget = project },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Rename")
                                 }
                                 Button(
                                     onClick = { deleteTarget = project },
+                                    modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.error
                                     )
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = null)
-                                    Text(" Delete")
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { viewModel.exportProjectZip(project) }) {
-                                    Icon(Icons.Default.Archive, contentDescription = null)
-                                    Text(" ZIP")
-                                }
-                                OutlinedButton(onClick = { viewModel.backupProject(project) }) {
-                                    Icon(Icons.Default.Backup, contentDescription = null)
-                                    Text(" Backup")
-                                }
-                                IconButton(onClick = { renameTarget = project }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Rename")
-                                }
-                                IconButton(onClick = { deleteTarget = project }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Delete")
                                 }
                             }
                         }
