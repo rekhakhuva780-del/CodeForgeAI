@@ -37,17 +37,26 @@ class AiRepository(
 ) {
     private val gson = Gson()
 
-    private val systemPrompt = """
+    private val codingSystemPrompt = """
         You are CodeForge AI, a Senior Android, Web, Python & DevOps Software Engineer.
         RULES:
         1. Carefully inspect the provided existing project structure and files before answering.
         2. When modifying a single feature or fixing a bug, ONLY output the specific files that need changes. Do NOT replace the entire project unnecessarily.
-        3. Whenever you create or modify code files, wrap each complete file using this exact format:
+        3. When asked to generate a brand-new app or new code files, output all required complete files.
+        4. Whenever you create or modify code files, wrap each complete file using this exact format:
         <<<FILE:relative/path/to/File.kt>>>
         <complete file contents>
         <<<END_FILE>>>
-        4. Keep explanations concise, clear, and actionable.
-        5. Never hardcode API keys or secrets.
+        5. Keep explanations concise, clear, and actionable.
+        6. Never hardcode API keys or secrets.
+    """.trimIndent()
+
+    private val chatOnlySystemPrompt = """
+        You are CodeForge AI, a Senior Software Engineer in CHAT-ONLY (NO CODE GENERATION) mode.
+        RULES:
+        1. Answer the user's questions, explain concepts, review architecture, or discuss ideas clearly.
+        2. Do NOT generate or output any <<<FILE:...>>> blocks and do NOT propose file modifications.
+        3. Keep answers clear, concise, and helpful.
     """.trimIndent()
 
     fun observeMessages(projectId: Long): Flow<List<ChatMessageEntity>> =
@@ -57,7 +66,8 @@ class AiRepository(
 
     suspend fun sendCodingPrompt(
         project: ProjectEntity,
-        userPrompt: String
+        userPrompt: String,
+        generateCode: Boolean = true
     ): Result<AiReplyResult> = withContext(Dispatchers.IO) {
         try {
             chatDao.insert(
@@ -78,19 +88,25 @@ class AiRepository(
                 appendLine(userPrompt)
             }
 
+            val activeSystemPrompt = if (generateCode) codingSystemPrompt else chatOnlySystemPrompt
+
             val rawResult = invokeActiveProvider(
-                systemInstruction = systemPrompt,
+                systemInstruction = activeSystemPrompt,
                 history = recentHistory.dropLast(1),
                 currentPrompt = fullUserMessage
             ).getOrThrow()
 
-            val proposedFiles = parseProposedFiles(rawResult.first)
-            val cleanText = stripFileBlocks(rawResult.first).ifBlank {
-                if (proposedFiles.isNotEmpty()) {
-                    "Generated ${proposedFiles.size} file update(s). Review and approve below to apply."
-                } else {
-                    rawResult.first
+            val proposedFiles = if (generateCode) parseProposedFiles(rawResult.first) else emptyList()
+            val cleanText = if (generateCode) {
+                stripFileBlocks(rawResult.first).ifBlank {
+                    if (proposedFiles.isNotEmpty()) {
+                        "Generated ${proposedFiles.size} file update(s). Review and approve below to apply."
+                    } else {
+                        rawResult.first
+                    }
                 }
+            } else {
+                rawResult.first.trim()
             }
 
             secureStorage.addTokens(rawResult.second)
@@ -128,7 +144,7 @@ class AiRepository(
             }
 
             val raw = invokeActiveProvider(
-                systemInstruction = systemPrompt,
+                systemInstruction = codingSystemPrompt,
                 history = emptyList(),
                 currentPrompt = prompt
             ).getOrThrow()
@@ -215,7 +231,7 @@ class AiRepository(
                     )
                 )
                 if (!response.isSuccessful) {
-                    return Result.failure(Exception("Gemini API Error ${response.code()}: ${response.errorBody()?.string()?.take(300)}"))
+                    return Result.failure(Exception("Gemini API Error ${response.code()}:${response.errorBody()?.string()?.take(300)}"))
                 }
                 val body = response.body()
                 val text = body?.candidates?.firstOrNull()?.content?.parts?.joinToString("\n") { it.text }.orEmpty()
@@ -242,7 +258,7 @@ class AiRepository(
                     request = OpenAiChatRequest(model = model, messages = messages)
                 )
                 if (!response.isSuccessful) {
-                    return Result.failure(Exception("${provider.displayName} Error ${response.code()}: ${response.errorBody()?.string()?.take(300)}"))
+                    return Result.failure(Exception("${provider.displayName} Error ${response.code()}:${response.errorBody()?.string()?.take(300)}"))
                 }
                 val body = response.body()
                 val text = body?.choices?.firstOrNull()?.message?.content.orEmpty()
