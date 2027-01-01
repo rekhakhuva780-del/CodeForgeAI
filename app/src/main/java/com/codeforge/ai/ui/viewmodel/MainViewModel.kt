@@ -95,6 +95,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isAiThinking = MutableStateFlow(false)
+    private val _codeGenerationEnabled = MutableStateFlow(true)
+    val codeGenerationEnabled: StateFlow<Boolean> = _codeGenerationEnabled.asStateFlow()
+
+    fun setCodeGenerationEnabled(enabled: Boolean) {
+        _codeGenerationEnabled.value = enabled
+        emitMessage(if (enabled) "Code Generation Mode ON" else "Chat Only Mode (No Code)")
+    }
+    
     val isAiThinking: StateFlow<Boolean> = _isAiThinking.asStateFlow()
 
     // GitHub
@@ -412,21 +420,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- AI Coding Agent ---
-    fun sendAiPrompt(prompt: String) {
-        val project = _activeProject.value
-        if (project == null) {
-            emitMessage("Create or select a project first.")
-            return
-        }
+        fun sendAiPrompt(prompt: String) {
         if (prompt.isBlank()) return
         viewModelScope.launch {
             _isAiThinking.value = true
-            val res = aiRepo.sendCodingPrompt(project, prompt)
+            val project = _activeProject.value ?: try {
+                val autoProject = projectRepo.createProject("AI_Project_${System.currentTimeMillis() % 10000}", "ANDROID")
+                selectProject(autoProject)
+                autoProject
+            } catch (e: Exception) {
+                emitMessage("Project create failed: ${e.message}")
+                _isAiThinking.value = false
+                return@launch
+            }
+
+            val res = aiRepo.sendCodingPrompt(
+                project = project,
+                userPrompt = prompt,
+                generateCode = _codeGenerationEnabled.value
+            )
             _totalTokens.value = secureStorage.totalTokensUsed
             res.onFailure { emitMessage(it.message ?: "AI request failed") }
             _isAiThinking.value = false
         }
     }
+
+    fun generateNewProjectWithAi(projectName: String, projectType: String, prompt: String) {
+        if (prompt.isBlank()) return
+        viewModelScope.launch {
+            _isAiThinking.value = true
+            try {
+                val cleanName = projectName.trim().ifBlank { "AI_${projectType}_App" }
+                val created = projectRepo.createProject(cleanName, projectType)
+                selectProject(created)
+                _codeGenerationEnabled.value = true
+                val fullPrompt = "Build a complete, production-ready $projectType project named '$cleanName'. Requirements: $prompt"
+                val res = aiRepo.sendCodingPrompt(created, fullPrompt, generateCode = true)
+                _totalTokens.value = secureStorage.totalTokensUsed
+                res.onFailure { emitMessage(it.message ?: "AI generation failed") }
+            } catch (e: Exception) {
+                emitMessage("Failed to generate project: ${e.message}")
+            } finally {
+                _isAiThinking.value = false
+            }
+        }
+    }
+
 
     fun decodeProposedFiles(json: String): List<ProposedFileChange> = aiRepo.decodeProposedFiles(json)
 
