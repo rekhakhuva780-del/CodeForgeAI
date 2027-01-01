@@ -18,6 +18,7 @@ import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import android.provider.OpenableColumns
 
 data class ProjectFileItem(
     val relativePath: String,
@@ -156,6 +157,67 @@ class ProjectRepository(
         val ok = target.deleteRecursively()
         if (ok) projectDao.update(project.copy(updatedAt = System.currentTimeMillis()))
         ok
+            suspend fun deleteMultipleFiles(project: ProjectEntity, relativePaths: List<String>): Int = withContext(Dispatchers.IO) {
+        var deleted = 0
+        for (path in relativePaths) {
+            try {
+                val target = resolveSafeFile(project, path)
+                if (target.exists() && target.deleteRecursively()) {
+                    deleted++
+                }
+            } catch (_: Exception) { }
+        }
+        if (deleted > 0) {
+            projectDao.update(project.copy(updatedAt = System.currentTimeMillis()))
+        }
+        deleted
+    }
+
+    suspend fun importFilesFromUris(
+        project: ProjectEntity,
+        uris: List<Uri>,
+        targetFolder: String = ""
+    ): List<String> = withContext(Dispatchers.IO) {
+        val importedPaths = mutableListOf<String>()
+        val cleanFolder = targetFolder.trim().trim('/', '\\')
+
+        for (uri in uris) {
+            val fileName = getDisplayNameFromUri(uri) ?: "uploaded_${System.currentTimeMillis()}.txt"
+            val relPath = if (cleanFolder.isBlank()) fileName else "$cleanFolder/$fileName"
+            val targetFile = resolveSafeFile(project, relPath)
+            targetFile.parentFile?.mkdirs()
+
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(targetFile).use { output ->
+                    input.copyTo(output)
+                }
+                importedPaths.add(relPath)
+            }
+        }
+        if (importedPaths.isNotEmpty()) {
+            projectDao.update(project.copy(updatedAt = System.currentTimeMillis()))
+        }
+        importedPaths
+    }
+
+    suspend fun saveContentToExternalUri(content: String, uri: Uri) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+            output.write(content.toByteArray(Charsets.UTF_8))
+            output.flush()
+        } ?: error("Phone storage par file save nahi ho saki")
+    }
+
+    private fun getDisplayNameFromUri(uri: Uri): String? {
+        var name: String? = null
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) {
+                name = cursor.getString(idx)
+            }
+        }
+        return name?.replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
+    }
+
     }
 
     suspend fun exportProjectToZip(project: ProjectEntity): File = withContext(Dispatchers.IO) {
