@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -152,27 +155,31 @@ fun ProjectsScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = project.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "${project.type} • ${if (project.githubRepo.isNotBlank()) "${project.githubOwner}/${project.githubRepo}" else "Local Only"}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                OutlinedButton(onClick = { viewModel.exportProjectZip(project) }) {
+                                    Icon(Icons.Default.Archive, contentDescription = null)
+                                    Text(" ZIP")
                                 }
-                                IconButton(onClick = {
-                                    viewModel.selectProject(project)
-                                    onOpenEditor()
-                                }) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = "Open")
+                                OutlinedButton(onClick = { viewModel.backupProject(project) }) {
+                                    Icon(Icons.Default.Backup, contentDescription = null)
+                                    Text(" Backup")
+                                }
+                                OutlinedButton(onClick = { renameTarget = project }) {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                    Text(" Rename")
+                                }
+                                Button(
+                                    onClick = { deleteTarget = project },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                    Text(" Delete")
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
