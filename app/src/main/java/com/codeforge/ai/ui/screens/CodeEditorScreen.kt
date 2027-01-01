@@ -1,5 +1,7 @@
 package com.codeforge.ai.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,10 +24,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FormatIndentIncrease
@@ -35,8 +40,11 @@ import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -67,6 +76,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.codeforge.ai.data.repository.ProjectFileItem
@@ -91,67 +101,161 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
     var showSearchBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var replaceQuery by remember { mutableStateOf("") }
-    var showCreateFileDialog by remember { mutableStateOf<Boolean?>(null) } // false=file, true=dir
+    var showCreateFileDialog by remember { mutableStateOf<Boolean?>(null) }
     var renameFileItem by remember { mutableStateOf<ProjectFileItem?>(null) }
     var deleteFileItem by remember { mutableStateOf<ProjectFileItem?>(null) }
+
+    // File Manager Multi-Select State
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+
+    // Phone File Manager: Upload Files into Project
+    val uploadFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.uploadFilesToProject(uris)
+        }
+    }
+
+    // Phone File Manager: Save Active File directly to Phone Storage
+    val saveToPhoneLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveActiveFileToPhone(uri)
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = activeProject?.name ?: "File Explorer",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row {
-                        IconButton(onClick = { showCreateFileDialog = false }) {
-                            Icon(Icons.Default.Add, contentDescription = "New File")
-                        }
-                        IconButton(onClick = { showCreateFileDialog = true }) {
-                            Icon(Icons.Default.CreateNewFolder, contentDescription = "New Folder")
+            ModalDrawerSheet(modifier = Modifier.width(320.dp)) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = activeProject?.name ?: "File Manager",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            isSelectionMode = !isSelectionMode
+                            if (!isSelectionMode) selectedPaths = emptySet()
+                        }) {
+                            Icon(
+                                imageVector = if (isSelectionMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                contentDescription = "Select Files"
+                            )
                         }
                     }
-                }
-                HorizontalDivider()
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(files, key = { it.relativePath }) { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (!item.isDirectory) {
-                                        viewModel.openFileInEditor(item.relativePath)
-                                        scope.launch { drawerState.close() }
+
+                    // File Manager Action Toolbar (Upload, New File, New Folder, Delete Selected)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(onClick = { uploadFilesLauncher.launch(arrayOf("*/*")) }) {
+                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Upload")
+                        }
+                        OutlinedButton(onClick = { showCreateFileDialog = false }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("File")
+                        }
+                        OutlinedButton(onClick = { showCreateFileDialog = true }) {
+                            Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Folder")
+                        }
+                        if (selectedPaths.isNotEmpty()) {
+                            Button(
+                                onClick = { showBulkDeleteConfirm = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete (${selectedPaths.size})")
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(top = 6.dp))
+
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(files, key = { it.relativePath }) { item ->
+                            val isSelected = item.relativePath in selectedPaths
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .clickable {
+                                        if (isSelectionMode) {
+                                            selectedPaths = if (isSelected) selectedPaths - item.relativePath
+                                            else selectedPaths + item.relativePath
+                                        } else if (!item.isDirectory) {
+                                            viewModel.openFileInEditor(item.relativePath)
+                                            scope.launch { drawerState.close() }
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isSelectionMode) {
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { checked ->
+                                            selectedPaths = if (checked) selectedPaths + item.relativePath
+                                            else selectedPaths - item.relativePath
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Icon(
+                                    imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                                    contentDescription = null,
+                                    tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = item.relativePath,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (!isSelectionMode) {
+                                    IconButton(onClick = { renameFileItem = item }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Rename", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(onClick = { deleteFileItem = item }, modifier = Modifier.size(28.dp)) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Delete",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-                                contentDescription = null,
-                                tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = item.relativePath,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { renameFileItem = item }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Edit, contentDescription = "Rename", modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = { deleteFileItem = item }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -164,17 +268,31 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                 TopAppBar(
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Default.Menu, contentDescription = "Explorer")
+                            Icon(Icons.Default.Menu, contentDescription = "File Manager")
                         }
                     },
                     title = {
                         Text(
                             text = activeTab?.name ?: "Code Editor",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     actions = {
+                        IconButton(onClick = { uploadFilesLauncher.launch(arrayOf("*/*")) }) {
+                            Icon(Icons.Default.UploadFile, contentDescription = "Upload File")
+                        }
+                        IconButton(onClick = { viewModel.saveActiveTabNow() }) {
+                            Icon(Icons.Default.Save, contentDescription = "Save")
+                        }
+                        IconButton(onClick = {
+                            val name = activeTab?.name ?: "code.txt"
+                            saveToPhoneLauncher.launch(name)
+                        }) {
+                            Icon(Icons.Default.Download, contentDescription = "Save to Phone Storage")
+                        }
                         IconButton(onClick = { viewModel.undoActiveTab() }) {
                             Icon(Icons.Default.Undo, contentDescription = "Undo")
                         }
@@ -195,9 +313,6 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                         }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = "Copy")
                         }
-                        IconButton(onClick = { viewModel.saveActiveTabNow() }) {
-                            Icon(Icons.Default.Save, contentDescription = "Save")
-                        }
                     }
                 )
             }
@@ -207,7 +322,6 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                // Multi-file tabs bar
                 if (openTabs.isNotEmpty()) {
                     Row(
                         modifier = Modifier
@@ -247,7 +361,6 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                     }
                 }
 
-                // Search & Replace Bar
                 if (showSearchBar) {
                     Row(
                         modifier = Modifier
@@ -279,11 +392,18 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
 
                 if (activeTab == null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("No file open", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = { scope.launch { drawerState.open() } }) {
-                                Text("Open File Explorer")
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Koi file open nahi hai", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(onClick = { scope.launch { drawerState.open() } }) {
+                                    Text("File Manager Kholen")
+                                }
+                                OutlinedButton(onClick = { uploadFilesLauncher.launch(arrayOf("*/*")) }) {
+                                    Text("File Upload Karein")
+                                }
                             }
                         }
                     }
@@ -301,7 +421,6 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                             .verticalScroll(vScroll)
                             .background(MaterialTheme.colorScheme.background)
                     ) {
-                        // Line numbers gutter
                         Column(
                             modifier = Modifier
                                 .fillMaxHeight()
@@ -320,7 +439,6 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                             }
                         }
 
-                        // Syntax-highlighted editor
                         BasicTextField(
                             value = activeTab.content,
                             onValueChange = { updated -> viewModel.updateActiveTabContent(updated) },
@@ -352,7 +470,7 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                 OutlinedTextField(
                     value = path,
                     onValueChange = { path = it },
-                    label = { Text(if (isDir) "Relative folder path" else "e.g. app/src/main/java/NewFile.kt") },
+                    label = { Text(if (isDir) "Folder path (e.g. src/utils)" else "File path (e.g. app/Main.kt)") },
                     singleLine = true
                 )
             },
@@ -360,7 +478,7 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
                 Button(onClick = {
                     if (path.isNotBlank()) viewModel.createFileInProject(path.trim(), isDir)
                     showCreateFileDialog = null
-                }) { Text("Create") }
+                }) { Text("Create & Save") }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateFileDialog = null }) { Text("Cancel") }
@@ -396,12 +514,26 @@ fun CodeEditorScreen(viewModel: MainViewModel) {
     deleteFileItem?.let { item ->
         ConfirmDestructiveDialog(
             title = "Delete '${item.name}'?",
-            message = "Are you sure you want to delete ${item.relativePath}?",
+            message = "Kya aap ${item.relativePath} ko delete karna chahte hain?",
             onConfirm = {
                 viewModel.deleteFileInProject(item.relativePath)
                 deleteFileItem = null
             },
             onDismiss = { deleteFileItem = null }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        ConfirmDestructiveDialog(
+            title = "Delete ${selectedPaths.size} File(s)?",
+            message = "Select ki gayi sabhi ${selectedPaths.size} files/folders permanently delete ho jayengi.",
+            onConfirm = {
+                viewModel.deleteMultipleFilesInProject(selectedPaths.toList())
+                selectedPaths = emptySet()
+                isSelectionMode = false
+                showBulkDeleteConfirm = false
+            },
+            onDismiss = { showBulkDeleteConfirm = false }
         )
     }
 }
