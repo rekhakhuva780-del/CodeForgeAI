@@ -157,7 +157,9 @@ class ProjectRepository(
         val ok = target.deleteRecursively()
         if (ok) projectDao.update(project.copy(updatedAt = System.currentTimeMillis()))
         ok
-            suspend fun deleteMultipleFiles(project: ProjectEntity, relativePaths: List<String>): Int = withContext(Dispatchers.IO) {
+    }
+
+    suspend fun deleteMultipleFiles(project: ProjectEntity, relativePaths: List<String>): Int = withContext(Dispatchers.IO) {
         var deleted = 0
         for (path in relativePaths) {
             try {
@@ -216,8 +218,6 @@ class ProjectRepository(
             }
         }
         return name?.replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
-    }
-
     }
 
     suspend fun exportProjectToZip(project: ProjectEntity): File = withContext(Dispatchers.IO) {
