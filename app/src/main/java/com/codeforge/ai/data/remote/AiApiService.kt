@@ -23,11 +23,14 @@ data class GeminiContent(
     val parts: List<GeminiPart>
 )
 
-data class GeminiPart(val text: String)
+data class GeminiPart(
+    val text: String? = null,
+    val thought: Boolean? = null
+)
 
 data class GeminiGenerationConfig(
     val temperature: Double = 0.2,
-    val maxOutputTokens: Int = 8192
+    val maxOutputTokens: Int? = null
 )
 
 data class GeminiResponse(
@@ -35,7 +38,10 @@ data class GeminiResponse(
     val usageMetadata: GeminiUsageMetadata?
 )
 
-data class GeminiCandidate(val content: GeminiContent?)
+data class GeminiCandidate(
+    val content: GeminiContent? = null,
+    val finishReason: String? = null
+)
 
 data class GeminiUsageMetadata(
     val promptTokenCount: Int = 0,
@@ -47,7 +53,8 @@ data class GeminiUsageMetadata(
 data class OpenAiChatRequest(
     val model: String,
     val messages: List<OpenAiMessage>,
-    val temperature: Double = 0.2
+    val temperature: Double = 0.2,
+    @SerializedName("max_tokens") val maxTokens: Int? = null
 )
 
 data class OpenAiMessage(
@@ -60,7 +67,10 @@ data class OpenAiChatResponse(
     val usage: OpenAiUsage?
 )
 
-data class OpenAiChoice(val message: OpenAiMessage?)
+data class OpenAiChoice(
+    val message: OpenAiMessage?,
+    @SerializedName("finish_reason") val finishReason: String? = null
+)
 
 data class OpenAiUsage(
     @SerializedName("prompt_tokens") val promptTokens: Int = 0,
@@ -85,9 +95,9 @@ interface AiApiService {
     companion object {
         fun create(): AiApiService {
             val client = OkHttpClient.Builder()
-                .connectTimeout(45, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
+                .connectTimeout(60, TimeUnit.SECONDS)
+                .readTimeout(300, TimeUnit.SECONDS)
+                .writeTimeout(120, TimeUnit.SECONDS)
                 .build()
 
             return Retrofit.Builder()
